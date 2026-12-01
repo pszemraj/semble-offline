@@ -10,14 +10,14 @@ Linux x86_64:
 
 ```bash
 mkdir semble-offline-wheels
-python -m pip download --only-binary=:all: --dest semble-offline-wheels "semble[mcp] @ https://github.com/pszemraj/semble-offline/releases/download/v0.7.3%2Boffline.1/semble-0.7.3%2Boffline.1-py3-none-manylinux_2_34_x86_64.whl"
+python -m pip download --only-binary=:all: --dest semble-offline-wheels "semble[mcp] @ https://github.com/pszemraj/semble-offline/releases/download/v0.8.0%2Boffline.1/semble-0.8.0%2Boffline.1-py3-none-manylinux_2_34_x86_64.whl"
 ```
 
 Apple Silicon macOS:
 
 ```bash
 mkdir semble-offline-wheels
-python -m pip download --only-binary=:all: --dest semble-offline-wheels "semble[mcp] @ https://github.com/pszemraj/semble-offline/releases/download/v0.7.3%2Boffline.1/semble-0.7.3%2Boffline.1-py3-none-macosx_11_0_arm64.whl"
+python -m pip download --only-binary=:all: --dest semble-offline-wheels "semble[mcp] @ https://github.com/pszemraj/semble-offline/releases/download/v0.8.0%2Boffline.1/semble-0.8.0%2Boffline.1-py3-none-macosx_11_0_arm64.whl"
 ```
 
 The resulting `semble-offline-wheels/` directory is the complete transfer payload.
@@ -31,7 +31,7 @@ Move `semble-offline-wheels/` to the disconnected machine through the approved t
 Activate the destination environment, change to the directory containing `semble-offline-wheels/`, then paste:
 
 ```bash
-python -m pip install --no-index --find-links ./semble-offline-wheels "semble[mcp]==0.7.3+offline.1"
+python -m pip install --no-index --find-links ./semble-offline-wheels "semble[mcp]==0.8.0+offline.1"
 ```
 
 `--no-index` prevents the installer from contacting a package index and `--find-links` restricts dependency resolution to the transferred directory.

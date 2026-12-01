@@ -208,7 +208,7 @@ def test_version_flag(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFix
     with pytest.raises(SystemExit) as exc_info:
         main()
     assert exc_info.value.code == 0
-    assert "0.7.3+offline.1" in capsys.readouterr().out
+    assert "0.8.0+offline.1" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("command", ["install", "uninstall"])

@@ -6,7 +6,8 @@ from pathlib import Path
 from semble.index.bm25 import BM25
 from semble.types import Chunk, EmbeddingMatrix
 
-CACHE_FORMAT_VERSION = 2  # Bump when the persisted index schema changes.
+# The bundled model keeps its install path across upgrades. Version 2 stored Potion vectors.
+CACHE_FORMAT_VERSION = 3
 
 
 def make_chunk_id(indexed_path: str, slot: int) -> str:

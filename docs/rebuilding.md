@@ -11,7 +11,7 @@ python -m pip install -e ".[dev,mcp]"
 python -m pip install "build==1.5.0" "auditwheel==6.7.0"
 export SOURCE_DATE_EPOCH="$(git log -1 --pretty=%ct)"
 python -m build --wheel
-python scripts/verify_wheel.py --check-linux-policy dist/semble-0.7.3+offline.1-py3-none-manylinux_2_34_x86_64.whl
+python scripts/verify_wheel.py --check-linux-policy dist/semble-0.8.0+offline.1-py3-none-manylinux_2_34_x86_64.whl
 ```
 
 The verifier uses `auditwheel`'s policy analysis to require compatibility with `manylinux_2_34_x86_64` or an older, wider-compatible policy; a filename alone is not sufficient evidence.
@@ -30,9 +30,9 @@ python scripts/build_grammar_bundle.py --platform macos-arm64 --grammar cuda --g
 export SEMBLE_OFFLINE_BUNDLE_DIR="$PWD/build/macos-arm64-bundle"
 export SOURCE_DATE_EPOCH="$(git log -1 --pretty=%ct)"
 python -m build --wheel
-python scripts/verify_wheel.py dist/semble-0.7.3+offline.1-py3-none-macosx_11_0_arm64.whl
-delocate-listdeps --all dist/semble-0.7.3+offline.1-py3-none-macosx_11_0_arm64.whl
-delocate-wheel --require-archs arm64 --wheel-dir /tmp/semble-delocated dist/semble-0.7.3+offline.1-py3-none-macosx_11_0_arm64.whl
+python scripts/verify_wheel.py dist/semble-0.8.0+offline.1-py3-none-macosx_11_0_arm64.whl
+delocate-listdeps --all dist/semble-0.8.0+offline.1-py3-none-macosx_11_0_arm64.whl
+delocate-wheel --require-archs arm64 --wheel-dir /tmp/semble-delocated dist/semble-0.8.0+offline.1-py3-none-macosx_11_0_arm64.whl
 ```
 
 The verifier checks every Mach-O header, deployment target, and canonical `@rpath/<filename>` install name. Inspect the delocated audit copy: it should not gain a `.dylibs` directory, and dependencies should be system libraries only.
@@ -43,7 +43,7 @@ Install the built wheel into a fresh environment while connected, including test
 
 ```bash
 python -m venv /tmp/semble-macos-check
-/tmp/semble-macos-check/bin/python -m pip install "${PWD}/dist/semble-0.7.3+offline.1-py3-none-macosx_11_0_arm64.whl[dev,mcp]"
+/tmp/semble-macos-check/bin/python -m pip install "${PWD}/dist/semble-0.8.0+offline.1-py3-none-macosx_11_0_arm64.whl[dev,mcp]"
 /tmp/semble-macos-check/bin/python -c 'import pathlib, semble; print(pathlib.Path(semble.__file__).resolve())'
 /tmp/semble-macos-check/bin/python -m pytest
 ```
@@ -76,9 +76,9 @@ print("CUDA chunks starting on whitespace:", len(indented), "of", len(cuda_chunk
 print("package MiB:", sum(p.stat().st_size for p in Path(semble.__file__).parent.rglob("*") if p.is_file()) / 2**20)
 ```
 
-For FAISS `7767c6396381c6586aba873fda72eec8d6819b7b`, Linux validation found 66 headers and zero of 1,429 emitted CUDA chunks starting with whitespace. That metric does not guarantee whole-function chunks: the upstream chunker splits oversized syntax nodes. Record the actual revision when comparing. The installed `semble/` directory should be roughly 45 MB, excluding the separate grammar dependency and extraction cache.
+Linux validation of Semble Offline 0.7.3 on FAISS `7767c6396381c6586aba873fda72eec8d6819b7b` found 66 headers and zero of 1,429 emitted CUDA chunks starting with whitespace. That metric does not guarantee whole-function chunks: the upstream chunker splits oversized syntax nodes. Record the actual revision when comparing. The package-size measurement excludes the separate grammar dependency and its extraction cache.
 
-Measure three CLI invocations using the same local FAISS checkout and query: first search with an empty index cache, an unchanged warm search, and a search after appending a comment to one source file in a disposable checkout. Use `/usr/bin/time -p /tmp/semble-macos-check/bin/python -m semble search "GPU distance calculation" /path/to/faiss --format text` for each. Compare ratios: the one-file update should be close to the warm search and substantially faster than cold indexing. The 2-vCPU reference was 6.1 s cold, 0.65 s warm, and 0.70 s after one edit; these are comparison ratios, not Mac latency targets.
+Measure three CLI invocations using the same local FAISS checkout and query: first search with an empty index cache, an unchanged warm search, and a search after appending a comment to one source file in a disposable checkout. Use `/usr/bin/time -p /tmp/semble-macos-check/bin/python -m semble search "GPU distance calculation" /path/to/faiss --format text` for each. Compare ratios: the one-file update should be close to the warm search and substantially faster than cold indexing. The earlier 0.7.3 run on two vCPUs took 6.1 s cold, 0.65 s warm, and 0.70 s after one edit; these are comparison ratios, not Mac latency targets.
 
 ## Bundle builder behavior
 
@@ -88,7 +88,7 @@ Adding an extra means declaring its source in `grammar-sources.json` and supplyi
 
 ## Regenerating Linux asset metadata
 
-After intentionally changing the declared Linux extras or their libraries, regenerate the existing asset metadata:
+After updating the pinned model or Linux grammar libraries, regenerate the asset metadata:
 
 ```bash
 python scripts/generate_asset_manifest.py

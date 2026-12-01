@@ -66,12 +66,12 @@ def _platform_manifest(operating_system: str = "linux") -> dict[str, object]:
 
 def _metadata_wheel(
     tmp_path: Path,
-    wheel_dirs: tuple[str, ...] = ("semble-0.7.3+offline.1.dist-info",),
-    metadata_dir: str = "semble-0.7.3+offline.1.dist-info",
+    wheel_dirs: tuple[str, ...] = ("semble-0.8.0+offline.1.dist-info",),
+    metadata_dir: str = "semble-0.8.0+offline.1.dist-info",
     requires_python: str = ">=3.10,<3.15",
 ) -> Path:
     """Write the metadata members needed by the metadata verifier."""
-    path = tmp_path / "semble-0.7.3+offline.1-py3-none-manylinux_2_34_x86_64.whl"
+    path = tmp_path / "semble-0.8.0+offline.1-py3-none-manylinux_2_34_x86_64.whl"
     with zipfile.ZipFile(path, "w") as wheel:
         for directory in wheel_dirs:
             wheel.writestr(
@@ -80,7 +80,7 @@ def _metadata_wheel(
             )
         wheel.writestr(
             f"{metadata_dir}/METADATA",
-            f"Metadata-Version: 2.4\nVersion: 0.7.3+offline.1\nRequires-Python: {requires_python}\n",
+            f"Metadata-Version: 2.4\nVersion: 0.8.0+offline.1\nRequires-Python: {requires_python}\n",
         )
     return path
 

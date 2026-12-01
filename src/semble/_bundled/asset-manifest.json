@@ -21,14 +21,13 @@
   },
   "model": {
     "files": {
-      "README.md": "835e4161a3942cd5284d423dbdb4ca69024b671436273142d7512153e770794c",
-      "config.json": "148e5691a6fcc553437156859701fba017a1ba5d340b170f17e0f3668fb861a7",
-      "model.safetensors": "75cf7a6c2171b230ad19b1e7d8e0b1aee86da5a02af8e7cacedd9921d227623c",
-      "modules.json": "a68dcbed0429dcdd5bfdca92b0b03cc30d09122c0a3fcf4758787d4b244e45b2",
-      "tokenizer.json": "107bbdcbad4bff1d299b7a4c3a2fb17c52890688b7dd0e4c9deab79d3c4f3d45"
+      "README.md": "556369a0f8b49528e4ba7317ba473b9092482e6096333d55981b0d8bae1a901d",
+      "config.json": "829feadfefd9a20c0b23995cbc0d946b49c9b52f055580576d9f305facc55280",
+      "model.safetensors": "afaf3ca9c7b23fe7f15f2b815b3c506f2aa2440c0d0482a2d5c2e453c09aa625",
+      "tokenizer.json": "e045b2a8f3fefb32d2a3e3a0b50ef7c9bfa019387513d80cbb17bc4368d964d1"
     },
-    "repository": "https://huggingface.co/minishlab/potion-code-16M-v2",
-    "revision": "e9d2a44ca6a05ac6685f3b23709ea57eb7352d5b"
+    "repository": "https://huggingface.co/minishlab/blink-code-16M-int8",
+    "revision": "fab6ed20c9564d7c2b285cabcb977b21544bcd2c"
   },
   "platform": {
     "architecture": "x86_64",
@@ -41,8 +40,8 @@
     "wheel_tag": "manylinux_2_34_x86_64"
   },
   "upstream": {
-    "commit": "a1ba6c18a4b0a58a3d1a15217d64bc92678d1d9d",
+    "commit": "9e4271eeeffb2073b7177105444f28aee8f4c121",
     "repository": "https://github.com/MinishLab/semble",
-    "version": "0.7.3"
+    "version": "0.8.0"
   }
 }

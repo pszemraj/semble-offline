@@ -2,7 +2,7 @@
 
 ## Embedding model
 
-`model/` contains [`minishlab/potion-code-16M-v2`](https://huggingface.co/minishlab/potion-code-16M-v2), licensed under MIT. Its [model card](model/README.md) is included unchanged. The revision and file hashes are recorded in [asset-manifest.json](asset-manifest.json).
+`model/` contains [`minishlab/blink-code-16M-int8`](https://huggingface.co/minishlab/blink-code-16M-int8), licensed under MIT. Its [model card](model/README.md) is included unchanged. The revision and file hashes are recorded in [asset-manifest.json](asset-manifest.json).
 
 ## Extra tree-sitter grammars
 
