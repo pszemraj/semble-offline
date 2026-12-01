@@ -325,6 +325,54 @@ def _make_valid_index_dir(
     return index_dir
 
 
+def test_startup_prunes_only_old_potion_indexes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Prune old bundled indexes across installations and content scopes before a command runs."""
+    cache = tmp_path / "cache"
+    bundle = "/another/env/site-packages/semble/_bundled/model"
+    old = json.dumps({"model_path": bundle, "cache_version": 2})
+    potion = _make_valid_index_dir(cache, metadata=old)
+    pre_versioned = _make_valid_index_dir(cache, "b" * 64, metadata=json.dumps({"model_path": bundle}))
+    hub_model = _make_valid_index_dir(
+        cache, "c" * 64, metadata=json.dumps({"model_path": "minishlab/potion-code-16M-v2"})
+    )
+    outside = _make_valid_index_dir(tmp_path / "outside", "f" * 64, metadata=old)
+    (cache / ("f" * 64)).symlink_to(outside.parent, target_is_directory=True)
+    keep = [
+        _make_valid_index_dir(
+            cache, index_name="index-docs", metadata=json.dumps({"model_path": bundle, "cache_version": 3})
+        ),
+        _make_valid_index_dir(
+            cache, "d" * 64, metadata=json.dumps({"model_path": "/custom/model", "cache_version": 2})
+        ),
+        _make_valid_index_dir(cache, "e" * 64, metadata="{"),
+        outside,
+        cache / "grammars",
+        cache / "savings.jsonl",
+    ]
+    (cache / "grammars").mkdir()
+    (cache / "savings.jsonl").write_text("stats")
+    monkeypatch.setenv("SEMBLE_CACHE_LOCATION", str(cache))
+    monkeypatch.setattr(sys, "argv", ["semble", "--version"])
+    with pytest.raises(SystemExit) as exit_info:
+        main()
+    assert exit_info.value.code == 0
+    assert not potion.exists()
+    assert not pre_versioned.parent.exists()
+    assert not hub_model.parent.exists()
+    assert all(path.exists() for path in keep)
+
+
+def test_startup_without_cache_creates_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A version check on a fresh installation has no cache side effects."""
+    cache = tmp_path / "missing"
+    monkeypatch.setenv("SEMBLE_CACHE_LOCATION", str(cache))
+    monkeypatch.setattr(sys, "argv", ["semble", "--version"])
+    with pytest.raises(SystemExit) as exit_info:
+        main()
+    assert exit_info.value.code == 0
+    assert not cache.exists()
+
+
 @pytest.mark.parametrize(
     ("scenario", "expected_in_output"),
     [

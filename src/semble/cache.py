@@ -1,9 +1,14 @@
+import fcntl
 import hashlib
 import json
 import logging
 import os
+import re
+import shutil
 import sys
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import suppress
+from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -73,15 +78,68 @@ def _get_valid_user_cache_dir() -> Path | None:
     return user_cache_dir
 
 
-def resolve_cache_folder() -> Path:
-    """Resolve and create the cache folder.
+def cached_index_paths(cache_folder: Path) -> Iterator[Path]:
+    """Yield Semble's per-repository index directories in the selected cache."""
+    for key in cache_folder.iterdir():
+        if not re.fullmatch(r"[a-f0-9]{64}", key.name) or key.is_symlink():
+            continue
+        for path in key.glob("index*"):
+            if re.fullmatch(r"index(?:-(?:code|config|docs))*", path.name) and not path.is_symlink():
+                yield path
+
+
+def _is_potion_index(path: Path) -> bool:
+    """Identify pre-Blink indexes by the model and format recorded by earlier releases."""
+    try:
+        metadata = orjson.loads((path / "metadata.json").read_bytes())
+    except (OSError, orjson.JSONDecodeError):
+        return False
+    if not isinstance(metadata, dict) or metadata.get("cache_version", 0) not in (0, 1, 2):
+        return False
+    model = metadata.get("model_path")
+    return isinstance(model, str) and (
+        model == "minishlab/potion-code-16M-v2" or model.endswith("/semble/_bundled/model")
+    )
+
+
+@cache
+def _clear_potion_indexes(cache_folder: Path) -> None:
+    """Prune legacy model indexes once per process and cache location."""
+    try:
+        directory = os.open(cache_folder, os.O_RDONLY | os.O_DIRECTORY)
+    except FileNotFoundError:
+        return
+    except OSError as error:
+        logger.warning("Could not open cache for Potion index cleanup: %s", error)
+        return
+    try:
+        # Finish pruning before another 0.8 process can rebuild the same index in place.
+        fcntl.flock(directory, fcntl.LOCK_EX)
+        for path in cached_index_paths(cache_folder):
+            if _is_potion_index(path):
+                try:
+                    shutil.rmtree(path)
+                except OSError as error:
+                    logger.warning("Could not remove old Potion index %s: %s", path, error)
+                    continue
+                with suppress(OSError):  # Other content scopes can share this directory.
+                    path.parent.rmdir()
+    except OSError as error:
+        logger.warning("Could not finish clearing old Potion indexes in %s: %s", cache_folder, error)
+    finally:
+        os.close(directory)
+
+
+def resolve_cache_folder(*, create: bool = True) -> Path:
+    """Resolve the cache folder and clear prior-model indexes on first use.
 
     An absolute SEMBLE_CACHE_LOCATION wins; a relative one is ignored with a warning. Otherwise the platform
     default applies: ``~/Library/Caches/semble`` on macOS, ``semble/Cache`` under LOCALAPPDATA on Windows, and
     ``$XDG_CACHE_HOME/semble`` (falling back to ``~/.cache/semble``) on Linux. XDG_CACHE_HOME is read only on
     Linux and other platforms that are neither macOS nor Windows.
 
-    :return: The cache folder, created if missing.
+    :param create: Create the folder if it does not exist.
+    :return: The selected cache folder.
     """
     name = "semble"
     if user_cache_dir := _get_valid_user_cache_dir():
@@ -93,7 +151,9 @@ def resolve_cache_folder() -> Path:
     else:
         cache_dir = _linux_cache_dir(name)
 
-    cache_dir.mkdir(parents=True, exist_ok=True)
+    _clear_potion_indexes(cache_dir)
+    if create:
+        cache_dir.mkdir(parents=True, exist_ok=True)
     return cache_dir
 
 
