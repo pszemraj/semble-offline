@@ -107,7 +107,6 @@ def main() -> None:
             stream.reconfigure(errors="replace")
     # Worker processes re-import __main__, so only guarded entry points like this one turn them on by default.
     os.environ.setdefault("SEMBLE_INDEX_WORKERS", "4")
-    logging.basicConfig(level=logging.WARNING, format="%(levelname)s: %(message)s")
     if len(sys.argv) > 1 and sys.argv[1] in _CLI_DISPATCH_ARGS:
         _cli_main()
     else:
@@ -296,6 +295,7 @@ def _run_doctor(full: bool) -> None:
 
 
 def _cli_main() -> None:
+    logging.basicConfig(level=logging.WARNING, format="%(levelname)s: %(message)s")
     parser = argparse.ArgumentParser(
         prog="semble", description="Local hybrid code search for network-restricted environments."
     )

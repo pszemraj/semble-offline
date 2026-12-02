@@ -114,7 +114,15 @@ def clear_potion_indexes(cache_folder: Path, *, before_save: bool = False) -> No
             return
         import fcntl
 
-        with marker.open("a+b") as lock:
+        lock = marker.open("a+b")
+    except ImportError:  # Platforms without flock can still use the index cache.
+        return
+    except OSError as error:
+        logger.debug("Skipping Potion index cleanup in %s: %s", cache_folder, error)
+        return
+
+    try:
+        with lock:
             try:
                 fcntl.flock(lock, fcntl.LOCK_EX if before_save else fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
@@ -132,8 +140,6 @@ def clear_potion_indexes(cache_folder: Path, *, before_save: bool = False) -> No
                 with suppress(OSError):  # Other content scopes can share this directory.
                     path.parent.rmdir()
             lock.write(b"done\n")
-    except ImportError:  # Platforms without flock can still use the index cache.
-        pass
     except OSError as error:
         logger.warning("Could not finish clearing old Potion indexes in %s: %s", cache_folder, error)
 

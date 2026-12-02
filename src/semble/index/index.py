@@ -408,6 +408,7 @@ class SembleIndex:
         metadata = {
             "root_path": root_str,
             "time": datetime.now().timestamp(),
+            # A null ID marks a custom model written by 0.8. Legacy indexes omit the key.
             "model_id": self._bundled_model_id,
             "content_type": list(x.value for x in self._content),
             "chunk_size": _DESIRED_CHUNK_LENGTH_CHARS,

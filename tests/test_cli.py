@@ -35,10 +35,12 @@ def test_mcp_main_serves_then_exits(argv: list[str], port: int | None, monkeypat
     with (
         patch("semble.cli.asyncio.new_event_loop", return_value=loop),
         patch("semble.mcp.serve", new=AsyncMock()) as mock_serve,
+        patch("semble.cli.logging.basicConfig") as configure_logging,
         patch("semble.cli.signal.signal") as mock_signal,
         patch("semble.cli.os._exit") as mock_exit,
     ):
         main()
+        configure_logging.assert_not_called()
         assert mock_serve.await_args.kwargs["port"] == port
         mock_exit.assert_called_once_with(0)
         signum, handler = mock_signal.call_args.args
@@ -378,6 +380,16 @@ def test_startup_prunes_only_old_potion_indexes(tmp_path: Path, monkeypatch: pyt
         with patch("semble.cache.cached_index_paths", side_effect=AssertionError("rescan")):
             main()
     assert potion.is_dir()
+
+
+def test_read_only_cache_skips_cleanup(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    """Both search and save skip migration quietly when the marker cannot be opened."""
+    caplog.set_level("DEBUG", logger="semble.cache")
+    with patch.object(Path, "open", side_effect=PermissionError("read-only cache")):
+        clear_potion_indexes(tmp_path)
+        clear_potion_indexes(tmp_path, before_save=True)
+    assert [record.levelname for record in caplog.records] == ["DEBUG", "DEBUG"]
+    assert not list(tmp_path.iterdir())
 
 
 def test_concurrent_cleanup_and_index_save(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
