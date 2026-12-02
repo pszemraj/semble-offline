@@ -65,7 +65,7 @@ semble clear orphans
 
 ## Offline behavior
 
-Local indexing and querying use the bundled `blink-code-16M-int8` model. Set `SEMBLE_MODEL_NAME` to use another local model directory. On startup, Semble removes old Potion indexes from the selected cache, including repositories you no longer search. Each repository gets a new index the next time you search it. Savings history and cached parsers are preserved.
+Local indexing and querying use the bundled `blink-code-16M-int8` model. Set `SEMBLE_MODEL_NAME` to use another local model directory. The first search or MCP startup after upgrading removes old Potion indexes once from the selected cache, including repositories you no longer search. Each repository gets a Blink index when you next search it with the bundled model. Savings history and cached parsers are preserved.
 
 Dependency parsers extract locally on first use, while the two extra grammars load directly from the package. See [asset provenance](docs/provenance.md) for source pins, grammar precedence, file mappings, and cache locations, or [troubleshooting](docs/troubleshooting.md) for failed diagnostics.
 

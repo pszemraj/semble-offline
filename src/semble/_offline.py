@@ -94,6 +94,23 @@ def bundled_model_dir() -> Path:
     return model_dir
 
 
+def bundled_model_id() -> str:
+    """Return the packaged embedding model's repository and pinned revision."""
+    model = load_asset_manifest()["model"]
+    return f"{model['repository']}@{model['revision']}"
+
+
+def is_bundled_model_path(path: str) -> bool:
+    """Identify this installation's bundled model, including local path aliases."""
+    return Path(path).resolve() == (_BUNDLED_DIR / "model").resolve()
+
+
+def is_legacy_bundled_model_path(path: str) -> bool:
+    """Identify the package-relative model directory recorded by older wheels."""
+    model = Path(path)
+    return model.is_absolute() and model.parts[-3:] == ("semble", "_bundled", "model")
+
+
 def bundled_grammar_dir() -> Path:
     """Return the required bundled tree-sitter grammar directory."""
     grammar_dir = _BUNDLED_DIR / "grammars"

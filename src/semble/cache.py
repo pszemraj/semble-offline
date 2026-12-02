@@ -1,4 +1,3 @@
-import fcntl
 import hashlib
 import json
 import logging
@@ -8,18 +7,25 @@ import shutil
 import sys
 from collections.abc import Iterator, Sequence
 from contextlib import suppress
-from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 import orjson
 
+from semble._offline import bundled_model_id, is_bundled_model_path, is_legacy_bundled_model_path
 from semble.chunking.chunking import _DESIRED_CHUNK_LENGTH_CHARS
 from semble.index.bm25 import BM25
 from semble.index.dense import SelectableBasicBackend
 from semble.index.file_walker import walk_files
 from semble.index.files import FileStatus, get_extensions, get_file_status
-from semble.index.types import CACHE_FORMAT_VERSION, FileManifestEntry, PersistencePath, PreviousIndex, make_chunk_id
+from semble.index.types import (
+    CACHE_FORMAT_VERSION,
+    FileManifestEntry,
+    PersistencePath,
+    PreviousIndex,
+    make_chunk_id,
+    stored_model_path,
+)
 from semble.types import Chunk, ContentType
 from semble.utils import is_git_url, resolve_model_name
 
@@ -94,29 +100,30 @@ def _is_potion_index(path: Path) -> bool:
         metadata = orjson.loads((path / "metadata.json").read_bytes())
     except (OSError, orjson.JSONDecodeError):
         return False
-    if not isinstance(metadata, dict) or metadata.get("cache_version", 0) not in (0, 1, 2):
+    if not isinstance(metadata, dict) or "model_id" in metadata or metadata.get("cache_version", 0) not in (0, 1, 2):
         return False
     model = metadata.get("model_path")
-    return isinstance(model, str) and (
-        model == "minishlab/potion-code-16M-v2" or model.endswith("/semble/_bundled/model")
-    )
+    return isinstance(model, str) and (model == "minishlab/potion-code-16M-v2" or is_legacy_bundled_model_path(model))
 
 
-@cache
-def _clear_potion_indexes(cache_folder: Path) -> None:
-    """Prune legacy model indexes once per process and cache location."""
+def clear_potion_indexes(cache_folder: Path, *, before_save: bool = False) -> None:
+    """Prune once per cache. Only writers need to wait for an active cleanup."""
+    marker = cache_folder / ".potion-indexes-cleared"
     try:
-        directory = os.open(cache_folder, os.O_RDONLY | os.O_DIRECTORY)
-    except FileNotFoundError:
-        return
-    except OSError as error:
-        logger.warning("Could not open cache for Potion index cleanup: %s", error)
-        return
-    try:
-        # Finish pruning before another 0.8 process can rebuild the same index in place.
-        fcntl.flock(directory, fcntl.LOCK_EX)
-        for path in cached_index_paths(cache_folder):
-            if _is_potion_index(path):
+        if not cache_folder.is_dir() or (marker.exists() and marker.stat().st_size):
+            return
+        import fcntl
+
+        with marker.open("a+b") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX if before_save else fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return
+            if os.fstat(lock.fileno()).st_size:
+                return
+            for path in cached_index_paths(cache_folder):
+                if not _is_potion_index(path):
+                    continue
                 try:
                     shutil.rmtree(path)
                 except OSError as error:
@@ -124,14 +131,15 @@ def _clear_potion_indexes(cache_folder: Path) -> None:
                     continue
                 with suppress(OSError):  # Other content scopes can share this directory.
                     path.parent.rmdir()
+            lock.write(b"done\n")
+    except ImportError:  # Platforms without flock can still use the index cache.
+        pass
     except OSError as error:
         logger.warning("Could not finish clearing old Potion indexes in %s: %s", cache_folder, error)
-    finally:
-        os.close(directory)
 
 
 def resolve_cache_folder(*, create: bool = True) -> Path:
-    """Resolve the cache folder and clear prior-model indexes on first use.
+    """Resolve the cache folder.
 
     An absolute SEMBLE_CACHE_LOCATION wins; a relative one is ignored with a warning. Otherwise the platform
     default applies: ``~/Library/Caches/semble`` on macOS, ``semble/Cache`` under LOCALAPPDATA on Windows, and
@@ -151,7 +159,6 @@ def resolve_cache_folder(*, create: bool = True) -> Path:
     else:
         cache_dir = _linux_cache_dir(name)
 
-    _clear_potion_indexes(cache_dir)
     if create:
         cache_dir.mkdir(parents=True, exist_ok=True)
     return cache_dir
@@ -160,6 +167,8 @@ def resolve_cache_folder(*, create: bool = True) -> Path:
 def save_index_to_cache(index: "SembleIndex", path: str) -> None:
     """Save an index to the cache folder if it was freshly built."""
     if not index.loaded_from_disk:
+        # Cleanup must finish before a writer replaces an old index in place.
+        clear_potion_indexes(resolve_cache_folder(), before_save=True)
         index.save(find_index_from_cache_folder(path, index.content))
 
 
@@ -171,9 +180,11 @@ def _metadata_matches(metadata: dict, model_path: str, content: Sequence[Content
         # treat that as a mismatch so old caches are transparently rebuilt in the current format.
         chunk_size_ok = metadata.get("chunk_size") == _DESIRED_CHUNK_LENGTH_CHARS
         version_ok = metadata.get("cache_version") == CACHE_FORMAT_VERSION
-        return (
-            metadata["model_path"] == model_path and set(content_type) == set(content) and chunk_size_ok and version_ok
-        )
+        if not (chunk_size_ok and version_ok and set(content_type) == set(content)):
+            return False
+        if metadata.get("model_id") is not None:
+            return is_bundled_model_path(model_path) and metadata["model_id"] == bundled_model_id()
+        return stored_model_path(metadata) == model_path
     except (KeyError, ValueError):
         return False
 
@@ -187,7 +198,7 @@ def _load_matching_metadata(
         return None
     try:
         metadata = json.loads(persistence_path.metadata.read_text(encoding="utf-8"))
-    except ValueError:  # Truncated by a process killed mid-save; treat as a miss so the index is rebuilt.
+    except (FileNotFoundError, ValueError):  # Removed during cleanup or truncated during a save.
         return None
     if model_path is None:
         model_path = resolve_model_name()

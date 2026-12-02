@@ -16,13 +16,20 @@ import orjson
 from model2vec.model import StaticModel
 from vicinity.backends.basic import BasicArgs
 
+from semble._offline import bundled_model_id, is_bundled_model_path
 from semble.cache import get_validated_cache, load_previous_for_incremental
 from semble.chunking.chunking import _DESIRED_CHUNK_LENGTH_CHARS
 from semble.index.bm25 import BM25
 from semble.index.create import create_index_from_path
 from semble.index.dense import SelectableBasicBackend, load_model
 from semble.index.files import read_file_text
-from semble.index.types import CACHE_FORMAT_VERSION, FileManifestEntry, PersistencePath, PreviousIndex
+from semble.index.types import (
+    CACHE_FORMAT_VERSION,
+    FileManifestEntry,
+    PersistencePath,
+    PreviousIndex,
+    stored_model_path,
+)
 from semble.search import _search_semantic, search
 from semble.stats import save_search_stats
 from semble.types import CallType, Chunk, ContentType, IndexStats, SearchResult
@@ -83,6 +90,7 @@ class SembleIndex:
         self._bm25_index: BM25 = bm25_index
         self._semantic_index: SelectableBasicBackend = semantic_index
         self._model_path: str = model_path
+        self._bundled_model_id = bundled_model_id() if is_bundled_model_path(model_path) else None
         self._root: Path | None = root
         self._content: tuple[ContentType, ...] = (content,) if isinstance(content, ContentType) else tuple(content)
         self._file_sizes: dict[str, int] = self._compute_file_sizes(root) if root else {}
@@ -173,7 +181,7 @@ class SembleIndex:
         :return: A new in-memory index over all chunks, covering every content type any of the indexes covers.
         :raises ValueError: If the indexes were built with different models, or the same repo is passed twice.
         """
-        if len({index._model_path for _, index in indexes}) != 1:
+        if len({index._bundled_model_id or index._model_path for _, index in indexes}) != 1:
             raise ValueError("Indexes to merge must be built with the same model.")
         normalized = [(s if is_git_url(s) else str(Path(s).expanduser().resolve()), index) for s, index in indexes]
         # Sort by resolved source so the same set of repos always gets the same labels, whatever the argument order.
@@ -356,6 +364,7 @@ class SembleIndex:
                 f"Unsupported index format {found_version!r}; expected {CACHE_FORMAT_VERSION}. "
                 "Rebuild it with SembleIndex.from_path(<source directory>) before searching again."
             )
+        model_path = stored_model_path(metadata)
 
         bm25_index = BM25.load(persistence_paths.bm25_index)
         semantic_index = SelectableBasicBackend.load(persistence_paths.semantic_index)
@@ -363,7 +372,6 @@ class SembleIndex:
         if not (len(chunks) == len(bm25_index.doc_order) == semantic_index.vectors.shape[0]):
             raise ValueError("Persisted index components have inconsistent document counts")
         root_path = metadata["root_path"]
-        model_path = metadata["model_path"]
         content = tuple(ContentType(s) for s in metadata.get("content_type", ["code"]))
         manifest = {
             indexed_path: FileManifestEntry(**entry) for indexed_path, entry in metadata.get("files", {}).items()
@@ -400,12 +408,15 @@ class SembleIndex:
         metadata = {
             "root_path": root_str,
             "time": datetime.now().timestamp(),
-            "model_path": self._model_path,
+            "model_id": self._bundled_model_id,
             "content_type": list(x.value for x in self._content),
             "chunk_size": _DESIRED_CHUNK_LENGTH_CHARS,
             "cache_version": CACHE_FORMAT_VERSION,
             "files": self._manifest,
         }
+        # Older wheels compare model_path alone, so only store it for custom models.
+        if self._bundled_model_id is None:
+            metadata["model_path"] = self._model_path
         persistence_paths.metadata.write_bytes(orjson.dumps(metadata))
 
 

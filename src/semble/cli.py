@@ -14,7 +14,7 @@ from typing import Literal
 
 from model2vec.utils import get_package_extras
 
-from semble.cache import cache_key, cached_index_paths, resolve_cache_folder, save_index_to_cache
+from semble.cache import cache_key, cached_index_paths, clear_potion_indexes, resolve_cache_folder, save_index_to_cache
 from semble.index import SembleIndex
 from semble.index.files import get_extensions
 from semble.index.types import PersistencePath
@@ -107,7 +107,7 @@ def main() -> None:
             stream.reconfigure(errors="replace")
     # Worker processes re-import __main__, so only guarded entry points like this one turn them on by default.
     os.environ.setdefault("SEMBLE_INDEX_WORKERS", "4")
-    resolve_cache_folder(create=False)
+    logging.basicConfig(level=logging.WARNING, format="%(levelname)s: %(message)s")
     if len(sys.argv) > 1 and sys.argv[1] in _CLI_DISPATCH_ARGS:
         _cli_main()
     else:
@@ -137,6 +137,7 @@ def _mcp_main() -> None:
     from semble.mcp import serve
 
     content = _resolve_content(args.content, args.include_text_files)
+    clear_potion_indexes(resolve_cache_folder(create=False))
     asyncio.new_event_loop().run_until_complete(serve(content, port=args.port if args.http else None))
     # Skip asyncio.run's shutdown, which waits for threads still loading the model or building an index.
     os._exit(0)
@@ -162,6 +163,7 @@ def _load_index(paths: list[str], content: list[ContentType]) -> tuple[SembleInd
     :param content: Content types to include.
     :return: The index to search (merged when several paths are given) and the per-path (path, index) parts.
     """
+    clear_potion_indexes(resolve_cache_folder(create=False))
     try:
         parts = [(path, _build_index(path, content)) for path in paths]
     except FileNotFoundError as e:
@@ -294,7 +296,6 @@ def _run_doctor(full: bool) -> None:
 
 
 def _cli_main() -> None:
-    logging.basicConfig(level=logging.WARNING, format="%(levelname)s: %(message)s")
     parser = argparse.ArgumentParser(
         prog="semble", description="Local hybrid code search for network-restricted environments."
     )
