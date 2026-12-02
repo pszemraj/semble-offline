@@ -4,12 +4,15 @@ import json
 import signal
 import sys
 import warnings
+from concurrent.futures import ThreadPoolExecutor
 from importlib.resources import files
 from pathlib import Path
+from threading import Event
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from semble.cache import clear_potion_indexes, resolve_cache_folder, save_index_to_cache
 from semble.cli import _cli_main, _maybe_save_index, _run_clear, main
 from semble.installer.agents import AGENTS
 from semble.types import ContentType, SearchResult
@@ -32,10 +35,12 @@ def test_mcp_main_serves_then_exits(argv: list[str], port: int | None, monkeypat
     with (
         patch("semble.cli.asyncio.new_event_loop", return_value=loop),
         patch("semble.mcp.serve", new=AsyncMock()) as mock_serve,
+        patch("semble.cli.logging.basicConfig") as configure_logging,
         patch("semble.cli.signal.signal") as mock_signal,
         patch("semble.cli.os._exit") as mock_exit,
     ):
         main()
+        configure_logging.assert_not_called()
         assert mock_serve.await_args.kwargs["port"] == port
         mock_exit.assert_called_once_with(0)
         signum, handler = mock_signal.call_args.args
@@ -208,7 +213,7 @@ def test_version_flag(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFix
     with pytest.raises(SystemExit) as exc_info:
         main()
     assert exc_info.value.code == 0
-    assert "0.7.3+offline.1" in capsys.readouterr().out
+    assert "0.8.0+offline.1" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("command", ["install", "uninstall"])
@@ -323,6 +328,108 @@ def _make_valid_index_dir(
     (index_dir / "semantic_index").write_text("")
     (index_dir / "metadata.json").write_text(metadata)
     return index_dir
+
+
+def test_startup_prunes_only_old_potion_indexes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Prune old indexes on first search, then leave indexes rebuilt by an older installation alone."""
+    cache = tmp_path / "cache"
+    bundle = "/another/env/site-packages/semble/_bundled/model"
+    old = json.dumps({"model_path": bundle, "cache_version": 2})
+    potion = _make_valid_index_dir(cache, metadata=old)
+    pre_versioned = _make_valid_index_dir(cache, "b" * 64, metadata=json.dumps({"model_path": bundle}))
+    hub_model = _make_valid_index_dir(
+        cache, "c" * 64, metadata=json.dumps({"model_path": "minishlab/potion-code-16M-v2"})
+    )
+    outside = _make_valid_index_dir(tmp_path / "outside", "f" * 64, metadata=old)
+    (cache / ("f" * 64)).symlink_to(outside.parent, target_is_directory=True)
+    keep = [
+        _make_valid_index_dir(
+            cache, index_name="index-config", metadata=json.dumps({"cache_version": 2, "model_id": "blink"})
+        ),
+        _make_valid_index_dir(
+            cache, index_name="index-docs", metadata=json.dumps({"model_path": bundle, "cache_version": 3})
+        ),
+        _make_valid_index_dir(
+            cache, "d" * 64, metadata=json.dumps({"model_path": "/custom/model", "cache_version": 2})
+        ),
+        _make_valid_index_dir(cache, "e" * 64, metadata="{"),
+        outside,
+        cache / "grammars",
+        cache / "savings.jsonl",
+    ]
+    (cache / "grammars").mkdir()
+    (cache / "savings.jsonl").write_text("stats")
+    monkeypatch.setenv("SEMBLE_CACHE_LOCATION", str(cache))
+    assert resolve_cache_folder() == cache
+    with patch.dict(sys.modules, fcntl=None):
+        clear_potion_indexes(cache)
+    monkeypatch.setattr(sys, "argv", ["semble", "--version"])
+    with pytest.raises(SystemExit) as exit_info:
+        main()
+    assert exit_info.value.code == 0
+    assert potion.is_dir()
+    monkeypatch.setattr(sys, "argv", ["semble", "search", "needle"])
+    with patch("semble.cli._build_index") as build:
+        build.return_value.search.return_value = []
+        main()
+        assert not potion.exists()
+        assert not pre_versioned.parent.exists()
+        assert not hub_model.parent.exists()
+        assert all(path.exists() for path in keep)
+        _make_valid_index_dir(cache, metadata=old)
+        with patch("semble.cache.cached_index_paths", side_effect=AssertionError("rescan")):
+            main()
+    assert potion.is_dir()
+
+
+def test_read_only_cache_skips_cleanup(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    """Both search and save skip migration quietly when the marker cannot be opened."""
+    caplog.set_level("DEBUG", logger="semble.cache")
+    with patch.object(Path, "open", side_effect=PermissionError("read-only cache")):
+        clear_potion_indexes(tmp_path)
+        clear_potion_indexes(tmp_path, before_save=True)
+    assert [record.levelname for record in caplog.records] == ["DEBUG", "DEBUG"]
+    assert not list(tmp_path.iterdir())
+
+
+def test_concurrent_cleanup_and_index_save(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A concurrent search can start immediately, but its save waits until cleanup finishes."""
+    fcntl = pytest.importorskip("fcntl")
+    monkeypatch.setenv("SEMBLE_CACHE_LOCATION", str(tmp_path))
+    old = _make_valid_index_dir(tmp_path, metadata=json.dumps({"model_path": "minishlab/potion-code-16M-v2"}))
+    fresh = MagicMock(loaded_from_disk=False, content=(ContentType.CODE,))
+    writer_at_lock = Event()
+    flock = fcntl.flock
+
+    def observe_lock(fd, flags):
+        if flags == fcntl.LOCK_EX:
+            writer_at_lock.set()
+        return flock(fd, flags)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        with (tmp_path / ".potion-indexes-cleared").open("a+b") as owner:
+            flock(owner, fcntl.LOCK_EX)
+            monkeypatch.setattr(fcntl, "flock", observe_lock)
+            pool.submit(clear_potion_indexes, tmp_path).result(timeout=5)
+            assert old.is_dir()
+            writer = pool.submit(save_index_to_cache, fresh, "repo")
+            assert writer_at_lock.wait(timeout=5)
+            fresh.save.assert_not_called()
+        # An interrupted owner leaves an empty marker. The writer takes over and finishes the scan.
+        writer.result(timeout=5)
+    assert not old.exists()
+    fresh.save.assert_called_once()
+
+
+def test_startup_without_cache_creates_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A version check on a fresh installation has no cache side effects."""
+    cache = tmp_path / "missing"
+    monkeypatch.setenv("SEMBLE_CACHE_LOCATION", str(cache))
+    monkeypatch.setattr(sys, "argv", ["semble", "--version"])
+    with pytest.raises(SystemExit) as exit_info:
+        main()
+    assert exit_info.value.code == 0
+    assert not cache.exists()
 
 
 @pytest.mark.parametrize(

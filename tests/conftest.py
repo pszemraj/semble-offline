@@ -1,4 +1,5 @@
 import textwrap
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
@@ -8,6 +9,14 @@ import numpy.typing as npt
 import pytest
 
 from semble.types import Chunk
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _isolate_cache(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None]:
+    """Exercise startup cleanup and indexing only in a disposable cache."""
+    with pytest.MonkeyPatch.context() as env:
+        env.setenv("SEMBLE_CACHE_LOCATION", str(tmp_path_factory.mktemp("semble-cache")))
+        yield
 
 
 def make_chunk(content: str, file_path: str = "src/module.py") -> Chunk:

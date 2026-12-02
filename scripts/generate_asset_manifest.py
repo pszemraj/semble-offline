@@ -15,9 +15,9 @@ GRAMMARS = BUNDLE / "grammars"
 MODEL = BUNDLE / "model"
 
 UPSTREAM_REPOSITORY = "https://github.com/MinishLab/semble"
-UPSTREAM_COMMIT = "a1ba6c18a4b0a58a3d1a15217d64bc92678d1d9d"
-MODEL_REPOSITORY = "https://huggingface.co/minishlab/potion-code-16M-v2"
-MODEL_REVISION = "e9d2a44ca6a05ac6685f3b23709ea57eb7352d5b"
+UPSTREAM_COMMIT = "9e4271eeeffb2073b7177105444f28aee8f4c121"
+MODEL_REPOSITORY = "https://huggingface.co/minishlab/blink-code-16M-int8"
+MODEL_REVISION = "fab6ed20c9564d7c2b285cabcb977b21544bcd2c"
 GRAMMAR_PACKAGE = "tree-sitter-language-pack"
 GRAMMAR_VERSION = "1.6.2"
 GRAMMAR_ARCHIVE_URL = (
@@ -93,7 +93,7 @@ def main() -> None:
         "upstream": {
             "commit": UPSTREAM_COMMIT,
             "repository": UPSTREAM_REPOSITORY,
-            "version": "0.7.3",
+            "version": "0.8.0",
         },
     }
 

@@ -4,11 +4,9 @@ import io
 import json
 import logging
 import os
-import re
 import signal
 import sys
 import warnings
-from collections.abc import Iterator
 from importlib.util import find_spec
 from pathlib import Path
 from shutil import rmtree
@@ -16,7 +14,7 @@ from typing import Literal
 
 from model2vec.utils import get_package_extras
 
-from semble.cache import cache_key, resolve_cache_folder, save_index_to_cache
+from semble.cache import cache_key, cached_index_paths, clear_potion_indexes, resolve_cache_folder, save_index_to_cache
 from semble.index import SembleIndex
 from semble.index.files import get_extensions
 from semble.index.types import PersistencePath
@@ -43,8 +41,6 @@ _CLI_DISPATCH_ARGS = frozenset(
     }
 )
 _CLEAR_CHOICE = Literal["all", "index", "savings", "orphans"]
-
-_SHA_256_REGEX = re.compile(r"^[a-f0-9]{64}$")
 
 
 def _build_index(path: str, content: list[ContentType]) -> SembleIndex:
@@ -140,6 +136,7 @@ def _mcp_main() -> None:
     from semble.mcp import serve
 
     content = _resolve_content(args.content, args.include_text_files)
+    clear_potion_indexes(resolve_cache_folder(create=False))
     asyncio.new_event_loop().run_until_complete(serve(content, port=args.port if args.http else None))
     # Skip asyncio.run's shutdown, which waits for threads still loading the model or building an index.
     os._exit(0)
@@ -165,6 +162,7 @@ def _load_index(paths: list[str], content: list[ContentType]) -> tuple[SembleInd
     :param content: Content types to include.
     :return: The index to search (merged when several paths are given) and the per-path (path, index) parts.
     """
+    clear_potion_indexes(resolve_cache_folder(create=False))
     try:
         parts = [(path, _build_index(path, content)) for path in paths]
     except FileNotFoundError as e:
@@ -229,15 +227,10 @@ def _run_find_related(
     _maybe_save_index(parts)
 
 
-def _cached_index_paths(cache_folder: Path) -> Iterator[Path]:
-    """Yield index folders in the cache that sit under a sha256 cache key."""
-    return (path for path in cache_folder.glob("*/index*") if _SHA_256_REGEX.match(path.parent.name))
-
-
 def _clear_indexes(cache_folder: Path) -> None:
     """Remove all valid index entries from the cache folder."""
     indexes = {
-        path.parent for path in _cached_index_paths(cache_folder) if not PersistencePath.from_path(path).non_existing()
+        path.parent for path in cached_index_paths(cache_folder) if not PersistencePath.from_path(path).non_existing()
     }
 
     if not indexes:
@@ -261,7 +254,7 @@ def _clear_savings(cache_folder: Path) -> None:
 def _clear_orphans(cache_folder: Path) -> None:
     """Remove index entries whose local root_path no longer exists."""
     orphans: dict[Path, str] = {}
-    for path in _cached_index_paths(cache_folder):
+    for path in cached_index_paths(cache_folder):
         try:
             with open(path / "metadata.json", encoding="utf-8") as f:
                 metadata = json.load(f)

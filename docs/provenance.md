@@ -1,10 +1,10 @@
 # Asset provenance
 
-Semble Offline `0.7.3+offline.1` is based on [MinishLab/semble](https://github.com/MinishLab/semble) tag `v0.7.3`, commit `a1ba6c18a4b0a58a3d1a15217d64bc92678d1d9d`. The installed package contains the following assets.
+Semble Offline `0.8.0+offline.1` is based on [MinishLab/semble v0.8.0](https://github.com/MinishLab/semble/releases/tag/v0.8.0), commit `9e4271eeeffb2073b7177105444f28aee8f4c121`.
 
 ## Embedding model
 
-The bundled model is an unmodified snapshot of [`minishlab/potion-code-16M-v2`](https://huggingface.co/minishlab/potion-code-16M-v2). Its model card and license are [included with the model](../src/semble/_bundled/model/README.md); the revision is recorded in the asset manifest below.
+The wheel contains the int8 weights, tokenizer, configuration, and [original model card](../src/semble/_bundled/model/README.md) from [`minishlab/blink-code-16M-int8`](https://huggingface.co/minishlab/blink-code-16M-int8/tree/fab6ed20c9564d7c2b285cabcb977b21544bcd2c). The model card declares the MIT license.
 
 ## Grammar sources
 

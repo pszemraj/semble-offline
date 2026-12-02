@@ -163,6 +163,8 @@ def test_get_validated_cache_invalid_index(tmp_path: Path) -> None:
     metadata.write_text(metadata.read_text()[:20])
     with patch("semble.cache.find_index_from_cache_folder", return_value=index_path):
         assert get_validated_cache("/path", "my/model", [ContentType.CODE]) is None
+        with patch.object(Path, "read_text", side_effect=FileNotFoundError):
+            assert get_validated_cache("/path", "my/model", [ContentType.CODE]) is None
 
 
 @pytest.mark.parametrize(

@@ -216,6 +216,15 @@ def results_path(method: str) -> Path:
     return results_dir / f"{method}-{sha[:12]}.json"
 
 
+def benchmark_model_id(model_path: str) -> str:
+    """Identify bundled weights by revision and preserve explicit model references."""
+    try:
+        from semble._offline import bundled_model_id, is_bundled_model_path
+    except ModuleNotFoundError:  # Upstream Semble supplies the model reference directly.
+        return model_path
+    return bundled_model_id() if is_bundled_model_path(model_path) else model_path
+
+
 def save_results(method: str, payload: object) -> Path:
     """Write JSON results and return the output path."""
     out_path = results_path(method)

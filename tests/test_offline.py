@@ -1,6 +1,7 @@
 from copy import deepcopy
 from unittest.mock import patch
 
+import numpy as np
 import pytest
 
 from semble._offline import (
@@ -15,6 +16,7 @@ from semble._offline import (
     load_grammar_sources,
     validate_bundled_assets,
 )
+from semble.index.dense import load_model
 from semble.utils import resolve_model_name
 
 
@@ -88,9 +90,14 @@ def test_dependency_language_is_not_an_extra() -> None:
 
 
 def test_default_model_is_bundled(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Default model resolution stays local and an override must be a local directory."""
+    """The default model loads and encodes locally, and overrides must be local directories."""
     monkeypatch.delenv("SEMBLE_MODEL_NAME", raising=False)
-    assert resolve_model_name() == str(bundled_model_dir())
+    model, model_path = load_model()
+    assert model_path == str(bundled_model_dir())
+    assert model.embedding_dtype == "int8"
+    embeddings = model.encode(["def offline_search(): pass"])
+    assert embeddings.shape == (1, 256)
+    assert np.linalg.norm(embeddings[0]) == pytest.approx(1.0)
 
     monkeypatch.setenv("SEMBLE_MODEL_NAME", "/definitely/not/a/local/model")
     with pytest.raises(RuntimeError, match="local model directory"):

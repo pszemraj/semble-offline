@@ -1,4 +1,5 @@
 {
+    "max_length": 8192,
     "normalize": true,
-    "embedding_dtype": "float16"
+    "embedding_dtype": "int8"
 }

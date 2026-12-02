@@ -7,7 +7,13 @@ import orjson
 import pytest
 from model2vec import StaticModel
 
-from semble import SembleIndex
+from semble import SembleIndex, _offline
+from semble.cache import (
+    find_index_from_cache_folder,
+    get_validated_cache,
+    load_previous_for_incremental,
+    save_index_to_cache,
+)
 from semble.index.create import create_index_from_path
 from semble.index.files import FileStatus, get_file_status
 from semble.types import ContentType
@@ -148,18 +154,13 @@ def test_merge_unions_content(mock_model: Any, tmp_path_factory: pytest.TempPath
     assert mock_search.call_args.kwargs["rerank"] is True
 
 
-@pytest.mark.parametrize(
-    ("second", "match"),
-    [
-        (("/x/b", MagicMock(_model_path="/other/model")), "same model"),
-        (("/x/a/../a", MagicMock(_model_path="")), "more than once"),
-    ],
-    ids=["different_model", "same_repo_twice"],
-)
-def test_merge_rejects_invalid_parts(indexed_index: SembleIndex, second: tuple[str, SembleIndex], match: str) -> None:
+def test_merge_rejects_invalid_parts(indexed_index: SembleIndex) -> None:
     """Merging refuses indexes from different models and the same repo passed under two spellings."""
-    with pytest.raises(ValueError, match=match):
-        SembleIndex.merge([("/x/a", indexed_index), second])
+    other = MagicMock(_bundled_model_id=None, _model_path="/other/model")
+    with pytest.raises(ValueError, match="same model"):
+        SembleIndex.merge([("/x/a", indexed_index), ("/x/b", other)])
+    with pytest.raises(ValueError, match="more than once"):
+        SembleIndex.merge([("/x/a", indexed_index), ("/x/a/../a", indexed_index)])
 
 
 def test_index_language_counts(indexed_index: SembleIndex) -> None:
@@ -266,15 +267,99 @@ def test_find_related(indexed_index: SembleIndex) -> None:
     ]
 
 
-def test_roundtrip(tmp_path: Path, indexed_index: SembleIndex) -> None:
-    """Test that saving and loading a folder leads to the same data."""
+@pytest.mark.parametrize("legacy", [False, True])
+def test_roundtrip(tmp_path: Path, indexed_index: SembleIndex, legacy: bool) -> None:
+    """Custom models round-trip with both current and legacy schema-2 metadata."""
     assert indexed_index.chunks[0].to_dict()["location"] == indexed_index.chunks[0].location
     indexed_index.save(tmp_path)
+    if legacy:
+        path = tmp_path / "metadata.json"
+        metadata = orjson.loads(path.read_bytes())
+        del metadata["model_id"]
+        path.write_bytes(orjson.dumps(metadata))
     assert "location" not in orjson.loads((tmp_path / "chunks.json").read_bytes())[0]
     with patch.object(StaticModel, "from_pretrained"):
         index_2 = SembleIndex.load_from_disk(tmp_path)
     assert index_2.chunks == indexed_index.chunks
     assert index_2._root == indexed_index._root
+
+
+def test_rebuild_legacy_bundled_cache_in_place(
+    tmp_project: Path, mock_model: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Unchanged files are re-embedded when schema 2 recorded only the bundled model path."""
+    monkeypatch.delenv("SEMBLE_MODEL_NAME", raising=False)
+    index_path = find_index_from_cache_folder(str(tmp_project))
+    with patch("semble.index.dense._load_cached", return_value=mock_model):
+        original = SembleIndex.from_path(tmp_project)
+        save_index_to_cache(original, str(tmp_project))
+        metadata_path = index_path / "metadata.json"
+        metadata = orjson.loads(metadata_path.read_bytes())
+        assert metadata["cache_version"] == 2
+        del metadata["model_id"]
+        metadata["model_path"] = str(_offline.bundled_model_dir())
+        metadata_path.write_bytes(orjson.dumps(metadata))
+
+        with pytest.raises(ValueError, match="no model revision"):
+            SembleIndex.load_from_disk(index_path)
+        mock_model.encode.reset_mock()
+        rebuilt = SembleIndex.from_path(tmp_project)
+        assert not rebuilt.loaded_from_disk
+        assert rebuilt.chunks == original.chunks
+        mock_model.encode.assert_called_once_with([chunk.content for chunk in original.chunks], max_length=None)
+        save_index_to_cache(rebuilt, str(tmp_project))
+        assert orjson.loads(metadata_path.read_bytes())["model_id"] == _offline.bundled_model_id()
+        assert SembleIndex.from_path(tmp_project).loaded_from_disk
+
+
+def test_bundled_model_cache_uses_installed_revision(
+    tmp_path: Path, tmp_project: Path, mock_model: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The same model revision reuses indexes across installations and rejects mismatched revisions."""
+    monkeypatch.delenv("SEMBLE_MODEL_NAME", raising=False)
+    monkeypatch.setenv("SEMBLE_CACHE_LOCATION", str(tmp_path / "cache"))
+    manifest = _offline.load_asset_manifest()
+    first_bundle = tmp_path / "first" / "semble" / "_bundled"
+    second_bundle = tmp_path / "second" / "semble" / "_bundled"
+    for bundle in (first_bundle, second_bundle):
+        model_dir = bundle / "model"
+        model_dir.mkdir(parents=True)
+        for name in manifest["model"]["files"]:
+            (model_dir / name).touch()
+
+    with patch("semble.index.dense._load_cached", return_value=mock_model) as load_model:
+        monkeypatch.setattr(_offline, "_BUNDLED_DIR", first_bundle)
+        original = SembleIndex.from_path(tmp_project)
+        save_index_to_cache(original, str(tmp_project))
+        index_path = find_index_from_cache_folder(str(tmp_project))
+        metadata = orjson.loads((index_path / "metadata.json").read_bytes())
+        assert metadata["cache_version"] == 2
+        assert metadata["model_id"] == f"{manifest['model']['repository']}@{manifest['model']['revision']}"
+        assert "model_path" not in metadata
+
+        monkeypatch.setattr(_offline, "_BUNDLED_DIR", second_bundle)
+        load_model.reset_mock()
+        mock_model.encode.reset_mock()
+        assert SembleIndex.from_path(tmp_project).loaded_from_disk
+        load_model.assert_called_once_with(str(second_bundle / "model"))
+        assert load_previous_for_incremental(str(tmp_project), None, [ContentType.CODE]) is not None
+        mock_model.encode.assert_not_called()
+
+        with monkeypatch.context() as custom:
+            custom.setenv("SEMBLE_MODEL_NAME", str(first_bundle / "model"))
+            assert get_validated_cache(str(tmp_project), None, [ContentType.CODE]) is None
+            load_model.reset_mock()
+            assert SembleIndex.load_from_disk(index_path).loaded_from_disk
+            load_model.assert_called_once_with(str(second_bundle / "model"))
+
+        new_manifest = {**manifest, "model": {**manifest["model"], "revision": "different-revision"}}
+        monkeypatch.setattr(_offline, "load_asset_manifest", lambda: new_manifest)
+        assert get_validated_cache(str(tmp_project), None, [ContentType.CODE]) is None
+        assert load_previous_for_incremental(str(tmp_project), None, [ContentType.CODE]) is None
+        load_model.reset_mock()
+        with pytest.raises(ValueError, match="different bundled model revision"):
+            SembleIndex.load_from_disk(index_path)
+        load_model.assert_not_called()
 
 
 def test_load_save_roundtrip_preserves_manifest(tmp_path: Path, indexed_index: SembleIndex) -> None:
@@ -320,17 +405,26 @@ def test_load_from_disk_missing_files_reports_them(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     ("corruption", "message"),
-    [("version", "SembleIndex.from_path"), ("counts", "inconsistent document counts")],
+    [
+        ("version", "SembleIndex.from_path"),
+        ("counts", "inconsistent document counts"),
+        ("bundled_alias", "no model revision"),
+    ],
 )
 def test_load_from_disk_rejects_incompatible_state(
     corruption: str, message: str, tmp_path: Path, indexed_index: SembleIndex
 ) -> None:
     """Incompatible persistence metadata and component counts are rejected."""
     indexed_index.save(tmp_path)
-    if corruption == "version":
+    if corruption in {"version", "bundled_alias"}:
         path = tmp_path / "metadata.json"
         data = orjson.loads(path.read_bytes())
-        del data["cache_version"]
+        if corruption == "version":
+            del data["cache_version"]
+        else:
+            alias = tmp_path / "local-model"
+            alias.symlink_to(_offline.bundled_model_dir(), target_is_directory=True)
+            data.update(model_path=str(alias))
     else:
         path = tmp_path / "chunks.json"
         data = orjson.loads(path.read_bytes())[:-1]

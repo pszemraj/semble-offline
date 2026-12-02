@@ -3,10 +3,27 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+from semble._offline import bundled_model_dir, bundled_model_id, is_bundled_model_path, is_legacy_bundled_model_path
 from semble.index.bm25 import BM25
 from semble.types import Chunk, EmbeddingMatrix
 
 CACHE_FORMAT_VERSION = 2  # Bump when the persisted index schema changes.
+
+
+def stored_model_path(metadata: dict) -> str:
+    """Resolve the recorded model to a usable path in this installation."""
+    model_id = metadata.get("model_id")
+    if model_id is not None:
+        if model_id != bundled_model_id():
+            raise ValueError("Index uses a different bundled model revision. Rebuild it with SembleIndex.from_path().")
+        return str(bundled_model_dir())
+
+    model_path = metadata.get("model_path")
+    if not isinstance(model_path, str):
+        raise ValueError("Persisted index has invalid model metadata")
+    if is_bundled_model_path(model_path) or ("model_id" not in metadata and is_legacy_bundled_model_path(model_path)):
+        raise ValueError("Persisted bundled index has no model revision. Rebuild it with SembleIndex.from_path().")
+    return model_path
 
 
 def make_chunk_id(indexed_path: str, slot: int) -> str:

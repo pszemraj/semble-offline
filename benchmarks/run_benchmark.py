@@ -10,14 +10,15 @@ from benchmarks.data import (
     RepoSpec,
     Task,
     add_filter_args,
+    benchmark_model_id,
     grouped_tasks,
     load_filtered_tasks,
     save_results,
 )
 from benchmarks.metrics import ndcg_at_k, target_rank
 from semble import SembleIndex
+from semble.index.dense import load_model
 from semble.types import SearchResult
-from semble.utils import DEFAULT_MODEL_NAME
 
 _LATENCY_RUNS = 5
 _DIRECT_TOP_K = 10
@@ -231,7 +232,7 @@ def _bench_quality(
     return results
 
 
-def _save_results(results: list[RepoResult]) -> None:
+def _save_results(results: list[RepoResult], model_path: str) -> None:
     """Write results to benchmarks/results/semble-hybrid-<sha12>.json."""
     languages = sorted({r.language for r in results})
     by_language = {lang: [r for r in results if r.language == lang] for lang in languages}
@@ -259,7 +260,7 @@ def _save_results(results: list[RepoResult]) -> None:
     n_repos = len(results)
     output = {
         "tool": "semble-hybrid",
-        "model": DEFAULT_MODEL_NAME,
+        "model": benchmark_model_id(model_path),
         "summary": {
             "ndcg10": round(sum(r.ndcg10 for r in results) / n_repos, 4),
             "tokens": round(sum(r.tokens for r in results) / n_repos, 0),
@@ -298,13 +299,14 @@ def main() -> None:
     repo_specs, tasks = load_filtered_tasks(args.repo or None, args.language or None)
     print("Loading model...", file=sys.stderr)
     started = time.perf_counter()
+    _, model_path = load_model()
     print(f"Loaded in {(time.perf_counter() - started) * 1000:.0f} ms", file=sys.stderr)
     print(file=sys.stderr)
     repo_tasks = grouped_tasks(tasks)
     results = _bench_quality(repo_tasks, repo_specs, verbose=args.verbose)
     _print_summary(results)
     if not args.repo and not args.language:
-        _save_results(results)
+        _save_results(results, model_path)
 
 
 if __name__ == "__main__":

@@ -3,12 +3,13 @@ import shutil
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import numpy as np
-from sentence_transformers import SentenceTransformer
 
+from benchmarks.baselines.coderankembed import _MODEL_NAME as _CRE_MODEL_NAME
+from benchmarks.baselines.coderankembed import _AsymmetricWrapper
 from benchmarks.data import RepoSpec, Task, available_repo_specs, load_tasks, save_results
 from benchmarks.tools import run_colgrep_files, run_ripgrep_count
 from semble import SembleIndex
@@ -19,9 +20,6 @@ from semble.index.sparse import enrich_for_bm25
 from semble.index.types import make_chunk_id
 from semble.tokens import tokenize
 from semble.types import ContentType
-from semble.utils import DEFAULT_MODEL_NAME
-
-_CRE_MODEL_NAME = "nomic-ai/CodeRankEmbed"
 
 # One representative repo per language (medium size, healthy NDCG on the main benchmark).
 _REPOS: list[str] = [
@@ -83,34 +81,6 @@ class ToolResult:
         return float(np.percentile(self.latencies_ms, 99))
 
 
-_UNSET = object()
-
-
-class _AsymmetricWrapper:
-    """Wrap SentenceTransformer with asymmetric query/document prompts.
-
-    semble only passes use_multiprocessing during index-time calls, never at query time, so its
-    presence is a reliable query/document discriminator (batch size is not: single-chunk files are
-    real one-element document batches).
-    """
-
-    def __init__(self, model: SentenceTransformer, max_seq_length: int = 512) -> None:
-        self._model = model
-        self._model.max_seq_length = max_seq_length
-        self.dim = model.get_sentence_embedding_dimension()
-
-    def encode(self, texts: Sequence[str], use_multiprocessing: object = _UNSET, **_kwargs: object) -> np.ndarray:
-        """Encode with the query prompt only when use_multiprocessing wasn't passed.
-
-        Extra keyword arguments are swallowed: semble passes max_length, which does not apply here because
-        max_seq_length is pinned on the wrapped model in __init__.
-        """
-        text_list = list(texts)
-        if use_multiprocessing is _UNSET:
-            return self._model.encode(text_list, prompt_name="query", batch_size=1)  # type: ignore[return-value]
-        return self._model.encode(text_list, batch_size=1)  # type: ignore[return-value]
-
-
 def _bench_coderankembed(
     spec: RepoSpec, tasks: list[Task], model: _AsymmetricWrapper
 ) -> tuple[float, tuple[float, ...]]:
@@ -142,7 +112,7 @@ def _bench_coderankembed(
 def _bench_semble(spec: RepoSpec, tasks: list[Task]) -> tuple[float, SembleIndex, tuple[float, ...]]:
     """Index a repo with semble and measure query latency; return (index_ms, index, latencies_ms)."""
     started = time.perf_counter()
-    index = SembleIndex.from_path(spec.benchmark_dir, model_path=DEFAULT_MODEL_NAME)
+    index = SembleIndex.from_path(spec.benchmark_dir)
     index_ms = (time.perf_counter() - started) * 1000
     latencies: list[float] = []
     for task in tasks:
@@ -335,13 +305,15 @@ def main() -> None:
     if {"semble", "bm25"} & set(tools):
         print("Loading semble model...", file=sys.stderr)
         started = time.perf_counter()
-        load_model(DEFAULT_MODEL_NAME)  # warms semble's internal model cache so repo #1 isn't penalized
+        load_model()
         print(f"  loaded in {(time.perf_counter() - started) * 1000:.0f}ms", file=sys.stderr)
 
     cre_model = None
     if "coderankembed" in tools:
         print("Loading CodeRankEmbed...", file=sys.stderr)
         started = time.perf_counter()
+        from sentence_transformers import SentenceTransformer
+
         cre_model = _AsymmetricWrapper(SentenceTransformer(_CRE_MODEL_NAME, trust_remote_code=True, device="cpu"))
         print(f"  loaded in {(time.perf_counter() - started) * 1000:.0f}ms", file=sys.stderr)
     print(file=sys.stderr)

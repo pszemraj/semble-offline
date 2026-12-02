@@ -14,7 +14,7 @@ Linux x86_64 with glibc 2.34 or later and Apple Silicon macOS 11 or later, using
 
 ## Install and verify
 
-The commands target the planned `0.7.3+offline.1` release. Until it is published, build a [Linux wheel](docs/rebuilding.md#linux-wheel) or [macOS wheel with a native grammar bundle](docs/rebuilding.md#macos-arm64-wheel).
+The commands target the planned `0.8.0+offline.1` release. Until it is published, build a [Linux wheel](docs/rebuilding.md#linux-wheel) or [macOS wheel with a native grammar bundle](docs/rebuilding.md#macos-arm64-wheel).
 
 Run the following steps yourself, or paste the block into your coding agent:
 
@@ -22,10 +22,10 @@ Run the following steps yourself, or paste the block into your coding agent:
 Use the already-active Python environment. Install exactly one wheel matching this machine, after the maintainer publishes the release:
 
 Linux x86_64:
-python -m pip install "semble[mcp] @ https://github.com/pszemraj/semble-offline/releases/download/v0.7.3%2Boffline.1/semble-0.7.3%2Boffline.1-py3-none-manylinux_2_34_x86_64.whl"
+python -m pip install "semble[mcp] @ https://github.com/pszemraj/semble-offline/releases/download/v0.8.0%2Boffline.1/semble-0.8.0%2Boffline.1-py3-none-manylinux_2_34_x86_64.whl"
 
 Apple Silicon macOS:
-python -m pip install "semble[mcp] @ https://github.com/pszemraj/semble-offline/releases/download/v0.7.3%2Boffline.1/semble-0.7.3%2Boffline.1-py3-none-macosx_11_0_arm64.whl"
+python -m pip install "semble[mcp] @ https://github.com/pszemraj/semble-offline/releases/download/v0.8.0%2Boffline.1/semble-0.8.0%2Boffline.1-py3-none-macosx_11_0_arm64.whl"
 
 Before publication, use a locally built platform wheel instead.
 
@@ -65,7 +65,9 @@ semble clear orphans
 
 ## Offline behavior
 
-Local indexing and querying use installed assets and need no environment variables. The default model is bundled; `SEMBLE_MODEL_NAME` can select another local model directory. Dependency parsers extract locally on first use, while the two extra grammars load directly from the package. See [asset provenance](docs/provenance.md) for source pins, grammar precedence, file mappings, and cache locations, or [troubleshooting](docs/troubleshooting.md) for failed diagnostics.
+Local indexing and querying use the bundled `blink-code-16M-int8` model. Set `SEMBLE_MODEL_NAME` to use another local model directory. The first search or MCP startup after upgrading removes old Potion indexes once from the selected cache, including repositories you no longer search. Each repository gets a Blink index when you next search it with the bundled model. Savings history and cached parsers are preserved.
+
+Dependency parsers extract locally on first use, while the two extra grammars load directly from the package. See [asset provenance](docs/provenance.md) for source pins, grammar precedence, file mappings, and cache locations, or [troubleshooting](docs/troubleshooting.md) for failed diagnostics.
 
 ## Project status
 

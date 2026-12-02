@@ -1,8 +1,16 @@
 # Benchmarks
 
-These quality and speed measurements were imported from upstream Semble. They describe the saved upstream runs, not this offline distribution. [Running the benchmarks](#running-the-benchmarks) uses a connected environment: runners can clone repositories and download baseline models or tools.
+## Blink results in upstream 0.8.0
 
-## Main results
+In upstream's published runs, switching from Potion to Blink reduced CPU indexing time from 240 to 155 ms and median warm-query latency from 0.69 to 0.54 ms. Retrieval quality (NDCG@10) fell from 0.855 to 0.850 overall and from 0.881 to 0.844 for C++. [Upstream Blink results](https://github.com/MinishLab/semble/blob/9e4271eeeffb2073b7177105444f28aee8f4c121/benchmarks/README.md)
+
+See [Running the benchmarks](#running-the-benchmarks) for the setup commands.
+
+## Historical Potion results
+
+The tables and plots below come from earlier upstream runs using `potion-code-16M-v2` for Semble. The linked JSON files and chart inputs record those runs.
+
+### Main results
 
 | Method               |   NDCG@10 |      Index |   Query p50 |
 | -------------------- | --------: | ---------: | ----------: |
@@ -26,7 +34,7 @@ Saved quality scores average per-repository NDCG@10 scores, with each query scor
 
 The speed runner uses one repository per language on CPU, excluding model loading from Semble and CodeRankEmbed index time. It pools five query runs for Semble, BM25, CodeRankEmbed, and zvec-grep, three for ripgrep, and one for ColGREP. [speed-5fbcd035d594.json](results/speed-5fbcd035d594.json) supplies Semble's timing; [speed-5fcc8a0a7b89.json](results/speed-5fcc8a0a7b89.json) supplies CodeRankEmbed, BM25, ColGREP, zvec-grep, and ripgrep timings. Other methods use timings from their separate quality-baseline runs, with different repository scopes and repetition counts.
 
-## Token efficiency
+### Token efficiency
 
 This compares Semble's top-50 chunks with a keyword-search-and-read workflow over 1,251 queries, using the [5fbcd035d594 snapshot](results/token-efficiency-5fbcd035d594.json).
 
@@ -34,7 +42,7 @@ This compares Semble's top-50 chunks with a keyword-search-and-read workflow ove
 
 For each query, the keyword baseline drops stopwords and short words, runs `rg --fixed-strings --ignore-case` for each keyword, ranks files by the number of distinct matching keywords, and reads those files in full. Both methods use the same file types and ignored directories. Tokens are counted with `cl100k_base` through `tiktoken`.
 
-### Expected tokens per query
+#### Expected tokens per query
 
 Average cumulative tokens at the first relevant hit, assigning 32,000 tokens when no hit is found. Successful hits are not capped, so the average can exceed 32,000.
 
@@ -43,7 +51,7 @@ Average cumulative tokens at the first relevant hit, assigning 32,000 tokens whe
 | Keyword ripgrep + read file | 47,199 | baseline |
 | Semble | 353 | 99% fewer |
 
-### Recall at fixed token budgets
+#### Recall at fixed token budgets
 
 A target is covered when a retrieved unit overlaps its annotated line span, or matches its file when no span is annotated. Recall is the fraction of covered targets within the token budget, averaged across queries.
 
@@ -52,7 +60,7 @@ A target is covered when a retrieved unit overlaps its annotated line span, or m
 | Semble | 0.843 | 0.921 | 0.963 | 0.989 | 0.995 | 0.996 | 0.996 |
 | Keyword ripgrep + read file | 0.001 | 0.008 | 0.037 | 0.087 | 0.211 | 0.372 | 0.584 |
 
-## By language
+### By language
 
 NDCG@10 per language, sorted by Semble. CRE = CodeRankEmbed; cbm = codebase-memory-mcp. Best score per row is bolded.
 
@@ -79,7 +87,7 @@ NDCG@10 per language, sorted by Semble. CRE = CodeRankEmbed; cbm = codebase-memo
 | typescript  | **0.742** |     0.671 |     0.430 |      0.476 |     0.456 |     0.455 |     0.394 |     0.354 |     0.145 |     0.128 |
 | **overall** | **0.855** |     0.839 |     0.693 |      0.670 |     0.642 |     0.630 |     0.561 |     0.387 |     0.200 |     0.126 |
 
-## Ablations
+### Ablations
 
 `raw` returns retrieval scores directly; `+ ranking` applies Semble's hybrid ranker. These values come from [semble-ablations-5fbcd035d594.json](results/semble-ablations-5fbcd035d594.json).
 
@@ -89,7 +97,7 @@ NDCG@10 per language, sorted by Semble. CRE = CodeRankEmbed; cbm = codebase-memo
 | potion-code-16M-v2        | 0.652 |     0.824 |
 | BM25 + potion-code-16M-v2 |     - | **0.855** |
 
-### By query category
+#### By query category
 
 | Mode                               | Architecture |  Semantic |    Symbol |
 | ---------------------------------- | -----------: | --------: | --------: |
@@ -100,7 +108,7 @@ NDCG@10 per language, sorted by Semble. CRE = CodeRankEmbed; cbm = codebase-memo
 | **semble hybrid**                  |    **0.808** | **0.847** | **0.954** |
 
 
-## Dataset
+### Dataset
 
 [repos.json](repos.json) pins 63 repositories across 19 languages. The [annotations](annotations/) contain 1,251 queries:
 
@@ -126,23 +134,23 @@ The command suffixes below are modules under `benchmarks.baselines`.
 | [codebase-memory-mcp](https://github.com/DeusData/codebase-memory-mcp) (`codebase_memory`) | `search_graph` in fast mode, using structural BM25 | `python -m pip install codebase-memory-mcp`; first run downloads a platform binary |
 | [ck](https://github.com/BeaconBay/ck) (`ck`) | Regex and semantic search with [bge-small-en-v1.5](https://huggingface.co/BAAI/bge-small-en-v1.5) | `cargo install ck-search` or `npm install -g @beaconbay/ck-search`; model downloads on first use |
 | [zvec-grep](https://github.com/zvec-ai/zvec-grep) (`zvecgrep`) | potion-code-16M-v2 + BM25 in direct mode | Node.js 22+; `npm install -g @zvec/zvec-grep@0.2.1`; model downloads on first index |
-| [CodeRankEmbed](https://huggingface.co/nomic-ai/CodeRankEmbed) (`coderankembed`) | Semantic search with a 137M-parameter transformer | Benchmark extra in the upstream environment below |
-| [Semble](../README.md) | potion-code-16M-v2 + BM25 + reranking | Upstream installation below |
+| [CodeRankEmbed](https://huggingface.co/nomic-ai/CodeRankEmbed) (`coderankembed`) | Semantic search with a 137M-parameter transformer | Benchmark extra |
+| [Semble](../README.md) | blink-code-16M-int8 + BM25 + reranking | Semble 0.8.0 with the benchmark extra |
 
 The zvec-grep measurements use 0.2.1; the runner records its installed version and parses its human-readable output. ColGREP runs with `--code-only` except for Bash repositories (bash-it, bats-core, nvm), where its code filter excludes `.sh` and `.bash`. codebase-memory-mcp creates `semble-bench-<repo>` projects and deletes them after evaluation.
 
 ## Running the benchmarks
 
-Use a separate connected Python environment with upstream Semble 0.7.3 installed, and run these commands from this checkout:
+Use a separate, connected Python environment and run the commands below from this checkout. Install this fork's platform wheel with the `benchmark` extra to use bundled Blink, or use the upstream package shown below. The runners can clone repositories and download baseline models and tools.
 
 ```bash
-python -m pip install "semble[benchmark]==0.7.3"
+python -m pip install "semble[benchmark]==0.8.0"
 python -m benchmarks.sync_repos
 python -m benchmarks.sync_repos --check
 python -m benchmarks.run_benchmark
 ```
 
-The runners import upstream's `semble.utils.DEFAULT_MODEL_NAME`, which the offline distribution does not expose. An editable install of this checkout cannot run those imports. Repository checkouts are stored in `~/.cache/semble-bench`.
+The runners use the installed Semble distribution's default model. Upstream downloads Blink on first use. Repository checkouts are stored in `~/.cache/semble-bench`.
 
 Most quality runners accept repeatable `--repo` and `--language` filters:
 
@@ -182,7 +190,7 @@ python -m benchmarks.token_efficiency plot --input benchmarks/results/token-effi
 python -m benchmarks.plot
 ```
 
-Default result files use `benchmarks/results/<method>-<sha12>.json`. Token-efficiency recall also writes `assets/images/token_efficiency.png` unless `--no-plot` is set; its `plot` command accepts an explicit saved payload. The separate `benchmarks.plot` module uses its embedded `_METHODS` values to write `speed_vs_ndcg_cold.png` and `speed_vs_ndcg_warm.png`; update those values when plotting a different measurement set. Keep generated outputs untracked.
+Default result files use `benchmarks/results/<method>-<sha12>.json`. Token-efficiency recall writes `assets/images/token_efficiency.png` unless `--no-plot` is set. Its `plot` command accepts an explicit saved payload. `benchmarks.plot` uses the historical Potion measurements embedded in `_METHODS` to write `speed_vs_ndcg_cold.png` and `speed_vs_ndcg_warm.png`. Update those values to plot a different measurement set. Keep generated outputs untracked.
 
 ## Excluded methods
 
