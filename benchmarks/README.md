@@ -2,7 +2,7 @@
 
 ## Blink results in upstream 0.8.0
 
-Upstream Semble 0.8.0 reports 0.850 NDCG@10, 155 ms CPU index time, and 0.54 ms warm-query p50 for `blink-code-16M-int8` in its [published benchmark results](https://github.com/MinishLab/semble/blob/9e4271eeeffb2073b7177105444f28aee8f4c121/benchmarks/README.md).
+In upstream's published runs, switching from Potion to Blink reduced CPU indexing time from 240 to 155 ms and median warm-query latency from 0.69 to 0.54 ms. Retrieval quality (NDCG@10) fell from 0.855 to 0.850 overall and from 0.881 to 0.844 for C++. [Upstream Blink results](https://github.com/MinishLab/semble/blob/9e4271eeeffb2073b7177105444f28aee8f4c121/benchmarks/README.md)
 
 See [Running the benchmarks](#running-the-benchmarks) for the setup commands.
 
