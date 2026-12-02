@@ -28,7 +28,6 @@ from semble.index.file_walker import _DEFAULT_IGNORED_DIRS as DEFAULT_IGNORED_DI
 from semble.index.files import get_extensions
 from semble.ranking.boosting import _STOPWORDS as _SEMBLE_STOPWORDS
 from semble.types import Chunk, ContentType
-from semble.utils import DEFAULT_MODEL_NAME
 
 _RG_INCLUDE_GLOBS: tuple[str, ...] = tuple(f"*{ext}" for ext in get_extensions([ContentType.CODE]))
 _RG_EXCLUDE_GLOBS: tuple[str, ...] = tuple(f"!{d}" for d in DEFAULT_IGNORED_DIRS)
@@ -377,7 +376,7 @@ def run_recall(args: argparse.Namespace) -> None:
 
     print("Loading tokenizer + model...", file=sys.stderr)
     enc = tiktoken.get_encoding(_TOKENIZER_NAME)
-    load_model(DEFAULT_MODEL_NAME)  # warms semble's internal model cache
+    load_model()
 
     method_curves: dict[str, MethodCurves] = defaultdict(list)
     print(f"\n{'Repo':<22} {'Language':<12} {'Tasks':>6} {'Time':>8}", file=sys.stderr)
@@ -385,7 +384,7 @@ def run_recall(args: argparse.Namespace) -> None:
     for repo, repo_task_list in sorted(grouped_tasks(tasks).items()):
         spec = repo_specs[repo]
         started = time.perf_counter()
-        index = SembleIndex.from_path(spec.benchmark_dir, model_path=DEFAULT_MODEL_NAME)
+        index = SembleIndex.from_path(spec.benchmark_dir)
         per_method = _evaluate_repo_recall(index, repo_task_list, spec.benchmark_dir, enc)
         for m, lst in per_method.items():
             method_curves[m].extend(lst)

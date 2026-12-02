@@ -134,14 +134,14 @@ The command suffixes below are modules under `benchmarks.baselines`.
 | [codebase-memory-mcp](https://github.com/DeusData/codebase-memory-mcp) (`codebase_memory`) | `search_graph` in fast mode, using structural BM25 | `python -m pip install codebase-memory-mcp`; first run downloads a platform binary |
 | [ck](https://github.com/BeaconBay/ck) (`ck`) | Regex and semantic search with [bge-small-en-v1.5](https://huggingface.co/BAAI/bge-small-en-v1.5) | `cargo install ck-search` or `npm install -g @beaconbay/ck-search`; model downloads on first use |
 | [zvec-grep](https://github.com/zvec-ai/zvec-grep) (`zvecgrep`) | potion-code-16M-v2 + BM25 in direct mode | Node.js 22+; `npm install -g @zvec/zvec-grep@0.2.1`; model downloads on first index |
-| [CodeRankEmbed](https://huggingface.co/nomic-ai/CodeRankEmbed) (`coderankembed`) | Semantic search with a 137M-parameter transformer | Benchmark extra in the upstream environment below |
-| [Semble](../README.md) | blink-code-16M-int8 + BM25 + reranking | Upstream installation below |
+| [CodeRankEmbed](https://huggingface.co/nomic-ai/CodeRankEmbed) (`coderankembed`) | Semantic search with a 137M-parameter transformer | Benchmark extra |
+| [Semble](../README.md) | blink-code-16M-int8 + BM25 + reranking | Semble 0.8.0 with the benchmark extra |
 
 The zvec-grep measurements use 0.2.1; the runner records its installed version and parses its human-readable output. ColGREP runs with `--code-only` except for Bash repositories (bash-it, bats-core, nvm), where its code filter excludes `.sh` and `.bash`. codebase-memory-mcp creates `semble-bench-<repo>` projects and deletes them after evaluation.
 
 ## Running the benchmarks
 
-Use a separate, connected Python environment and run the commands below from this checkout. The runners can clone repositories and download Blink, baseline models, and tools.
+Use a separate, connected Python environment and run the commands below from this checkout. Install this fork's platform wheel with the `benchmark` extra to use bundled Blink, or use the upstream package shown below. The runners can clone repositories and download baseline models and tools.
 
 ```bash
 python -m pip install "semble[benchmark]==0.8.0"
@@ -150,7 +150,7 @@ python -m benchmarks.sync_repos --check
 python -m benchmarks.run_benchmark
 ```
 
-The runners import upstream's `semble.utils.DEFAULT_MODEL_NAME`, which points to `minishlab/blink-code-16M-int8` in 0.8.0. Install the upstream package in this environment to provide that import. Repository checkouts are stored in `~/.cache/semble-bench`.
+The runners use the installed Semble distribution's default model. Upstream downloads Blink on first use. Repository checkouts are stored in `~/.cache/semble-bench`.
 
 Most quality runners accept repeatable `--repo` and `--language` filters:
 

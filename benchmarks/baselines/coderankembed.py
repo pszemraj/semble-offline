@@ -6,9 +6,9 @@ from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
-from sentence_transformers import SentenceTransformer
 
 from benchmarks.data import (
     RepoSpec,
@@ -24,6 +24,9 @@ from semble.index.create import create_index_from_path
 from semble.index.index import SembleIndex
 from semble.types import ContentType, SearchResult
 
+if TYPE_CHECKING:
+    from sentence_transformers import SentenceTransformer
+
 _MODEL_NAME = "nomic-ai/CodeRankEmbed"
 _TOP_K = 10
 _LATENCY_RUNS = 3  # transformer inference is slow; keep runs low
@@ -33,25 +36,20 @@ _UNSET = object()
 
 
 class _AsymmetricWrapper:
-    """Wrap SentenceTransformer with asymmetric query/document prompts.
+    """Wrap SentenceTransformer with asymmetric query and document prompts."""
 
-    semble only passes use_multiprocessing during index-time calls, never at query time, so its
-    presence is a reliable query/document discriminator (batch size is not: single-chunk files are
-    real one-element document batches).
-    """
-
-    def __init__(self, model: SentenceTransformer, max_seq_length: int = 512) -> None:
+    def __init__(self, model: "SentenceTransformer", max_seq_length: int = 512) -> None:
         self._model = model
         self._model.max_seq_length = max_seq_length
         self.dim = model.get_sentence_embedding_dimension()
 
-    def encode(self, texts: Sequence[str], use_multiprocessing: object = _UNSET, **_kwargs: object) -> np.ndarray:
-        """Encode with the query prompt only when use_multiprocessing wasn't passed.
+    def encode(self, texts: Sequence[str], *, max_length: object = _UNSET, **_kwargs: object) -> np.ndarray:
+        """Use the query prompt when Semble omits the indexing keyword ``max_length``.
 
-        Ignore indexing keywords such as max_length; max_seq_length controls this model's limit.
+        The wrapped model uses its own ``max_seq_length`` for documents and queries.
         """
         text_list = list(texts)
-        if use_multiprocessing is _UNSET:
+        if max_length is _UNSET:
             return self._model.encode(text_list, prompt_name="query", batch_size=1)  # type: ignore[return-value]
         return self._model.encode(text_list, batch_size=1)  # type: ignore[return-value]
 
@@ -241,6 +239,8 @@ def main() -> None:
 
     print(f"Loading {_MODEL_NAME}...", file=sys.stderr)
     started = time.perf_counter()
+    from sentence_transformers import SentenceTransformer
+
     raw_model = SentenceTransformer(_MODEL_NAME, trust_remote_code=True)
     model = _AsymmetricWrapper(raw_model)
     print(f"Loaded in {(time.perf_counter() - started) * 1000:.0f}ms", file=sys.stderr)

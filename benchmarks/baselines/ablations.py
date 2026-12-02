@@ -17,7 +17,7 @@ from benchmarks.data import (
 )
 from benchmarks.run_benchmark import RepoResult, evaluate
 from semble import SembleIndex
-from semble.utils import DEFAULT_MODEL_NAME
+from semble.index.dense import load_model
 
 # alpha=None  → raw mode, input depends on query
 # alpha=0.0   → hybrid pipeline, BM25-only input
@@ -106,6 +106,7 @@ def main() -> None:
 
     print("Loading model...", file=sys.stderr)
     started = time.perf_counter()
+    _, model_path = load_model()
     print(f"Loaded in {(time.perf_counter() - started) * 1000:.0f}ms", file=sys.stderr)
     print(file=sys.stderr)
 
@@ -129,7 +130,7 @@ def main() -> None:
 
     summary = {
         "tool": "semble-ablations",
-        "model": DEFAULT_MODEL_NAME,
+        "model": model_path,
         "by_mode": summarize_modes(results, modes),
         "repos": [asdict(r) for r in results],
     }
