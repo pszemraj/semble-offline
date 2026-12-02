@@ -10,6 +10,7 @@ from benchmarks.data import (
     RepoSpec,
     Task,
     add_filter_args,
+    benchmark_model_id,
     grouped_tasks,
     load_filtered_tasks,
     save_results,
@@ -259,7 +260,7 @@ def _save_results(results: list[RepoResult], model_path: str) -> None:
     n_repos = len(results)
     output = {
         "tool": "semble-hybrid",
-        "model": model_path,
+        "model": benchmark_model_id(model_path),
         "summary": {
             "ndcg10": round(sum(r.ndcg10 for r in results) / n_repos, 4),
             "tokens": round(sum(r.tokens for r in results) / n_repos, 0),

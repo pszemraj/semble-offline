@@ -10,6 +10,7 @@ from benchmarks.data import (
     RepoSpec,
     Task,
     add_filter_args,
+    benchmark_model_id,
     grouped_tasks,
     load_filtered_tasks,
     save_results,
@@ -130,7 +131,7 @@ def main() -> None:
 
     summary = {
         "tool": "semble-ablations",
-        "model": model_path,
+        "model": benchmark_model_id(model_path),
         "by_mode": summarize_modes(results, modes),
         "repos": [asdict(r) for r in results],
     }

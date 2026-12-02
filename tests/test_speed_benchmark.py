@@ -1,11 +1,15 @@
 import sys
 from pathlib import Path
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
+from benchmarks import run_benchmark
 from benchmarks import speed_benchmark as benchmark
+from benchmarks.baselines import ablations
 from benchmarks.data import Task
+from semble._offline import bundled_model_id
 
 
 @pytest.fixture
@@ -51,3 +55,20 @@ def test_speed_benchmark_runs_semble_with_bundled_model(
 
     benchmark.main()
     assert "p50=" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("runner", [run_benchmark, ablations])
+def test_results_identify_bundled_model(runner: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_py_file: Path) -> None:
+    """Quality and ablation results identify the same weights across installations."""
+    spec = SimpleNamespace(language="python", benchmark_dir=tmp_py_file.parent)
+    task = Task(
+        repo="example", language="python", query="add two numbers", relevant=(), secondary=(), category="semantic"
+    )
+    monkeypatch.setattr(runner, "load_filtered_tasks", lambda *_: ({"example": spec}, [task]))
+    save = Mock()
+    monkeypatch.setattr(runner, "save_results", save)
+    monkeypatch.delenv("SEMBLE_MODEL_NAME", raising=False)
+    monkeypatch.setattr(sys, "argv", [runner.__name__])
+
+    runner.main()
+    assert save.call_args.args[1]["model"] == bundled_model_id()
